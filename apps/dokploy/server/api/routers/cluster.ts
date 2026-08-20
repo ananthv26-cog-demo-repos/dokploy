@@ -1,12 +1,11 @@
 import {
 	type DockerNode,
-	execAsync,
-	execAsyncRemote,
 	findServerById,
 	getRemoteDocker,
 } from "@dokploy/server";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { dockerNodeIdSchema } from "@/lib/docker-nodes";
 import { audit } from "@/server/api/utils/audit";
 import { getLocalServerIp } from "@/server/wss/terminal";
 import { createTRPCRouter, withPermission } from "../trpc";
@@ -36,7 +35,7 @@ export const clusterRouter = createTRPCRouter({
 	removeWorker: withPermission("server", "delete")
 		.input(
 			z.object({
-				nodeId: z.string(),
+				nodeId: dockerNodeIdSchema,
 				serverId: z.string().optional(),
 			}),
 		)
@@ -49,18 +48,39 @@ export const clusterRouter = createTRPCRouter({
 						message: "You don't have access to this server.",
 					});
 				}
+				if (!targetServer.sshKeyId) {
+					throw new TRPCError({
+						code: "PRECONDITION_FAILED",
+						message:
+							"This server has no SSH key configured, so its swarm cannot be reached.",
+					});
+				}
 			}
 			try {
-				const drainCommand = `docker node update --availability drain ${input.nodeId}`;
-				const removeCommand = `docker node rm ${input.nodeId} --force`;
+				const docker = await getRemoteDocker(input.serverId);
+				const nodes: DockerNode[] = await docker.listNodes();
+				const targetNode = nodes.find((node) => node.ID === input.nodeId);
 
-				if (input.serverId) {
-					await execAsyncRemote(input.serverId, drainCommand);
-					await execAsyncRemote(input.serverId, removeCommand);
-				} else {
-					await execAsync(drainCommand);
-					await execAsync(removeCommand);
+				if (!targetNode) {
+					throw new TRPCError({
+						code: "NOT_FOUND",
+						message: "Node not found",
+					});
 				}
+
+				const node = docker.getNode(targetNode.ID);
+				const currentSpec: DockerNode = await node.inspect();
+				await node.update({
+					_query: { version: currentSpec.Version.Index },
+					_body: {
+						Name: currentSpec.Spec.Name,
+						Labels: currentSpec.Spec.Labels,
+						Role: currentSpec.Spec.Role,
+						Availability: "drain",
+					},
+				});
+				await node.remove({ force: true });
+
 				await audit(ctx, {
 					action: "delete",
 					resourceType: "cluster",
@@ -69,6 +89,9 @@ export const clusterRouter = createTRPCRouter({
 				});
 				return true;
 			} catch (error) {
+				if (error instanceof TRPCError) {
+					throw error;
+				}
 				throw new TRPCError({
 					code: "INTERNAL_SERVER_ERROR",
 					message: "Error removing the node",
