@@ -5,13 +5,10 @@ import {
 } from "@dokploy/server";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { dockerNodeIdSchema } from "@/lib/docker-nodes";
 import { audit } from "@/server/api/utils/audit";
 import { getLocalServerIp } from "@/server/wss/terminal";
 import { createTRPCRouter, withPermission } from "../trpc";
-
-export const dockerNodeIdSchema = z
-	.string()
-	.regex(/^[a-z0-9]{5,32}$/, "Invalid node id");
 
 export const clusterRouter = createTRPCRouter({
 	getNodes: withPermission("server", "read")

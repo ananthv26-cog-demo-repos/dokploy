@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dockerNodeIdSchema } from "@/server/api/routers/cluster";
+import { dockerNodeIdSchema } from "@/lib/docker-nodes";
 
 describe("dockerNodeIdSchema", () => {
 	it("should accept a swarm node id", () => {
