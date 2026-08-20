@@ -1,7 +1,5 @@
 import {
 	type DockerNode,
-	execAsync,
-	execAsyncRemote,
 	findServerById,
 	getRemoteDocker,
 } from "@dokploy/server";
@@ -10,6 +8,8 @@ import { z } from "zod";
 import { audit } from "@/server/api/utils/audit";
 import { getLocalServerIp } from "@/server/wss/terminal";
 import { createTRPCRouter, withPermission } from "../trpc";
+
+const dockerNodeId = z.string().regex(/^[a-z0-9]{5,32}$/, "Invalid node id");
 
 export const clusterRouter = createTRPCRouter({
 	getNodes: withPermission("server", "read")
@@ -36,7 +36,7 @@ export const clusterRouter = createTRPCRouter({
 	removeWorker: withPermission("server", "delete")
 		.input(
 			z.object({
-				nodeId: z.string(),
+				nodeId: dockerNodeId,
 				serverId: z.string().optional(),
 			}),
 		)
@@ -50,17 +50,30 @@ export const clusterRouter = createTRPCRouter({
 					});
 				}
 			}
-			try {
-				const drainCommand = `docker node update --availability drain ${input.nodeId}`;
-				const removeCommand = `docker node rm ${input.nodeId} --force`;
+			const docker = await getRemoteDocker(input.serverId);
+			const nodes: DockerNode[] = await docker.listNodes();
+			const targetNode = nodes.find((node) => node.ID === input.nodeId);
 
-				if (input.serverId) {
-					await execAsyncRemote(input.serverId, drainCommand);
-					await execAsyncRemote(input.serverId, removeCommand);
-				} else {
-					await execAsync(drainCommand);
-					await execAsync(removeCommand);
-				}
+			if (!targetNode) {
+				throw new TRPCError({
+					code: "NOT_FOUND",
+					message: "Node not found",
+				});
+			}
+
+			try {
+				const node = docker.getNode(targetNode.ID);
+				await node.update({
+					_query: { version: targetNode.Version.Index },
+					_body: {
+						Name: targetNode.Spec.Name,
+						Labels: targetNode.Spec.Labels,
+						Role: targetNode.Spec.Role,
+						Availability: "drain",
+					},
+				});
+				await node.remove({ force: true });
+
 				await audit(ctx, {
 					action: "delete",
 					resourceType: "cluster",
