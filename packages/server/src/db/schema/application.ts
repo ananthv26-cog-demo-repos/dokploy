@@ -54,8 +54,16 @@ import { sshKeys } from "./ssh-key";
 import {
 	APP_NAME_MESSAGE,
 	APP_NAME_REGEX,
+	DOCKER_BUILD_STAGE_MESSAGE,
+	DOCKER_BUILD_STAGE_REGEX,
 	encryptedText,
 	generateAppName,
+	HEROKU_VERSION_MESSAGE,
+	HEROKU_VERSION_REGEX,
+	RAILPACK_VERSION_MESSAGE,
+	RAILPACK_VERSION_REGEX,
+	SAFE_RELATIVE_PATH_MESSAGE,
+	SAFE_RELATIVE_PATH_REGEX,
 } from "./utils";
 export const sourceType = pgEnum("sourceType", [
 	"docker",
@@ -298,6 +306,10 @@ export const applicationsRelations = relations(
 	}),
 );
 
+const safeRelativePath = z
+	.string()
+	.regex(SAFE_RELATIVE_PATH_REGEX, SAFE_RELATIVE_PATH_MESSAGE);
+
 const createSchema = createInsertSchema(applications, {
 	appName: z
 		.string()
@@ -328,12 +340,21 @@ const createSchema = createInsertSchema(applications, {
 	registryUrl: z.string().optional(),
 	customGitSSHKeyId: z.string().optional(),
 	repository: z.string().optional(),
-	dockerfile: z.string().optional(),
+	dockerfile: safeRelativePath.optional(),
+	dockerContextPath: safeRelativePath.optional(),
+	dockerBuildStage: z
+		.string()
+		.regex(DOCKER_BUILD_STAGE_REGEX, DOCKER_BUILD_STAGE_MESSAGE)
+		.optional(),
 	branch: z.string().optional(),
 	customGitBranch: z.string().optional(),
-	customGitBuildPath: z.string().optional(),
+	customGitBuildPath: safeRelativePath.optional(),
 	customGitUrl: z.string().optional(),
-	buildPath: z.string().optional(),
+	buildPath: safeRelativePath.optional(),
+	gitlabBuildPath: safeRelativePath.optional(),
+	bitbucketBuildPath: safeRelativePath.optional(),
+	giteaBuildPath: safeRelativePath.optional(),
+	dropBuildPath: safeRelativePath.optional(),
 	environmentId: z.string(),
 	sourceType: z
 		.enum(["github", "docker", "git", "gitlab", "bitbucket", "gitea", "drop"])
@@ -348,8 +369,14 @@ const createSchema = createInsertSchema(applications, {
 		"static",
 		"railpack",
 	]),
-	railpackVersion: z.string().optional(),
-	herokuVersion: z.string().optional(),
+	railpackVersion: z
+		.string()
+		.regex(RAILPACK_VERSION_REGEX, RAILPACK_VERSION_MESSAGE)
+		.optional(),
+	herokuVersion: z
+		.string()
+		.regex(HEROKU_VERSION_REGEX, HEROKU_VERSION_MESSAGE)
+		.optional(),
 	publishDirectory: z.string().optional(),
 	isStaticSpa: z.boolean().optional(),
 	createEnvFile: z.boolean().optional(),

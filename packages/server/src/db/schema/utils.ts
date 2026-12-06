@@ -41,6 +41,32 @@ export const APP_NAME_REGEX = /^[a-zA-Z0-9._-]+$/;
 export const APP_NAME_MESSAGE =
 	"App name can only contain letters, numbers, dots, underscores and hyphens";
 
+/** Relative path inside the cloned repository: no shell metacharacters, spaces or `..` segments. */
+export const SAFE_RELATIVE_PATH_REGEX =
+	/^(?!.*(?:^|\/)\.\.(?:\/|$))[a-zA-Z0-9._@+/-]*$/;
+
+export const SAFE_RELATIVE_PATH_MESSAGE =
+	"Path can only contain letters, numbers, dots, underscores, hyphens, @, + and slashes, and must not contain '..'";
+
+/** Docker build stage (target) name. */
+export const DOCKER_BUILD_STAGE_REGEX = /^(?:[a-zA-Z0-9][a-zA-Z0-9._-]*)?$/;
+
+export const DOCKER_BUILD_STAGE_MESSAGE =
+	"Build stage can only contain letters, numbers, dots, underscores and hyphens";
+
+/** Heroku builder image tag, e.g. "24". */
+export const HEROKU_VERSION_REGEX = /^(?:[a-zA-Z0-9][a-zA-Z0-9._-]{0,127})?$/;
+
+export const HEROKU_VERSION_MESSAGE =
+	"Heroku version can only contain letters, numbers, dots, underscores and hyphens";
+
+/** Railpack release version, e.g. "0.15.4". */
+export const RAILPACK_VERSION_REGEX =
+	/^(?:\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)?$/;
+
+export const RAILPACK_VERSION_MESSAGE =
+	"Railpack version must be a semantic version, e.g. 0.15.4";
+
 /** Database password: blocks shell-dangerous characters like $ ! ' " \ / and spaces. */
 export const DATABASE_PASSWORD_REGEX =
 	/^[a-zA-Z0-9@#%^&*()_+\-=[\]{}|;:,.<>?~`]*$/;
