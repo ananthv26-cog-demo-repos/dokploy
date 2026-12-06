@@ -3,7 +3,11 @@ import { paths } from "@dokploy/server/constants";
 import type { InferResultType } from "@dokploy/server/types/with";
 import boxen from "boxen";
 import { quote } from "shell-quote";
-import { writeDomainsToCompose } from "../docker/domain";
+import {
+	getComposePath,
+	getComposeRelativePath,
+	writeDomainsToCompose,
+} from "../docker/domain";
 import {
 	encodeBase64,
 	getEnvironmentVariablesObject,
@@ -78,13 +82,12 @@ const sanitizeCommand = (command: string) => {
 };
 
 export const createCommand = (compose: ComposeNested) => {
-	const { composeType, appName, sourceType } = compose;
+	const { composeType, appName } = compose;
 	if (compose.command) {
 		return `${sanitizeCommand(compose.command)}`;
 	}
 
-	const path =
-		sourceType === "raw" ? "docker-compose.yml" : compose.composePath;
+	const path = quote([getComposeRelativePath(compose)]);
 	let command = "";
 
 	if (composeType === "docker-compose") {
@@ -97,11 +100,8 @@ export const createCommand = (compose: ComposeNested) => {
 };
 
 export const getCreateEnvFileCommand = (compose: ComposeNested) => {
-	const { COMPOSE_PATH } = paths(!!compose.serverId);
-	const { env, composePath, appName } = compose;
-	const composeFilePath =
-		join(COMPOSE_PATH, appName, "code", composePath) ||
-		join(COMPOSE_PATH, appName, "code", "docker-compose.yml");
+	const { env, appName } = compose;
+	const composeFilePath = getComposePath({ ...compose, sourceType: "git" });
 
 	const envFilePath = join(dirname(composeFilePath), ".env");
 
@@ -124,8 +124,8 @@ export const getCreateEnvFileCommand = (compose: ComposeNested) => {
 
 	const encodedContent = encodeBase64(envFileContent);
 	return `
-touch ${envFilePath};
-echo "${encodedContent}" | base64 -d > "${envFilePath}";
+touch ${quote([envFilePath])};
+echo "${encodedContent}" | base64 -d > ${quote([envFilePath])};
 	`;
 };
 

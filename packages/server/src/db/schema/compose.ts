@@ -20,8 +20,10 @@ import { sshKeys } from "./ssh-key";
 import {
 	APP_NAME_MESSAGE,
 	APP_NAME_REGEX,
+	COMPOSE_PATH_MESSAGE,
 	encryptedText,
 	generateAppName,
+	isSafeComposePath,
 } from "./utils";
 export const sourceTypeCompose = pgEnum("sourceTypeCompose", [
 	"git",
@@ -166,7 +168,10 @@ const createSchema = createInsertSchema(compose, {
 	environmentId: z.string(),
 	customGitSSHKeyId: z.string().optional(),
 	command: z.string().optional(),
-	composePath: z.string().min(1),
+	composePath: z
+		.string()
+		.min(1)
+		.refine(isSafeComposePath, { message: COMPOSE_PATH_MESSAGE }),
 	composeType: z.enum(["docker-compose", "stack"]).optional(),
 	watchPaths: z.array(z.string()).optional(),
 	sourceType: z

@@ -1,8 +1,13 @@
 import fs, { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { paths } from "@dokploy/server/constants";
+import {
+	COMPOSE_PATH_MESSAGE,
+	isSafeComposePath,
+} from "@dokploy/server/db/schema/utils";
 import type { Compose } from "@dokploy/server/services/compose";
 import type { Domain } from "@dokploy/server/services/domain";
+import { quote } from "shell-quote";
 import { parse, stringify } from "yaml";
 import { execAsyncRemote } from "../process/execAsync";
 import { cloneBitbucketRepository } from "../providers/bitbucket";
@@ -42,18 +47,29 @@ export const cloneCompose = async (compose: Compose) => {
 	return command;
 };
 
-export const getComposePath = (compose: Compose) => {
-	const { COMPOSE_PATH } = paths(!!compose.serverId);
-	const { appName, sourceType, composePath } = compose;
-	let path = "";
+export const getComposeRelativePath = (
+	compose: Pick<Compose, "sourceType" | "composePath">,
+) => {
+	const path =
+		compose.sourceType === "raw" ? "docker-compose.yml" : compose.composePath;
+	if (!isSafeComposePath(path)) {
+		throw new Error(`Invalid compose path: ${COMPOSE_PATH_MESSAGE}`);
+	}
+	return path;
+};
 
-	if (sourceType === "raw") {
-		path = "docker-compose.yml";
-	} else {
-		path = composePath;
+export const getComposePath = (
+	compose: Pick<Compose, "serverId" | "appName" | "sourceType" | "composePath">,
+) => {
+	const { COMPOSE_PATH } = paths(!!compose.serverId);
+	const codePath = join(COMPOSE_PATH, compose.appName, "code");
+	const fullPath = join(codePath, getComposeRelativePath(compose));
+
+	if (!fullPath.startsWith(codePath + sep)) {
+		throw new Error(`Invalid compose path: ${COMPOSE_PATH_MESSAGE}`);
 	}
 
-	return join(COMPOSE_PATH, appName, "code", path);
+	return fullPath;
 };
 
 export const loadDockerCompose = async (
@@ -74,14 +90,14 @@ export const loadDockerCompose = async (
 export const loadDockerComposeRemote = async (
 	compose: Compose,
 ): Promise<ComposeSpecification | null> => {
-	const path = getComposePath(compose);
 	try {
 		if (!compose.serverId) {
 			return null;
 		}
+		const path = getComposePath(compose);
 		const { stdout, stderr } = await execAsyncRemote(
 			compose.serverId,
-			`cat ${path}`,
+			`cat ${quote([path])}`,
 		);
 
 		if (stderr) {
@@ -123,10 +139,11 @@ exit 1;
 
 		const composeString = stringify(composeConverted, { lineWidth: 1000 });
 		const encodedContent = encodeBase64(composeString);
-		return `echo "${encodedContent}" | base64 -d > "${path}";`;
+		return `echo "${encodedContent}" | base64 -d > ${quote([path])};`;
 	} catch (error) {
-		// @ts-ignore
-		return `echo "❌ Has occurred an error: ${error?.message || error}";
+		const message =
+			error instanceof Error ? error.message : String(error ?? "unknown");
+		return `echo ${quote([`❌ Has occurred an error: ${message}`])};
 exit 1;
 		`;
 	}
