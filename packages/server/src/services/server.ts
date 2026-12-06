@@ -6,6 +6,7 @@ import {
 	server,
 } from "@dokploy/server/db/schema";
 import { hasValidLicense } from "@dokploy/server/services/proprietary/license-key";
+import { omitSSHKeyPrivateKey } from "@dokploy/server/services/ssh-key";
 import { TRPCError } from "@trpc/server";
 import { and, eq } from "drizzle-orm";
 import type { z } from "zod";
@@ -52,6 +53,17 @@ export const findServerById = async (serverId: string) => {
 	}
 	return currentServer;
 };
+
+export const toPublicServer = <
+	T extends { sshKey: { privateKey?: unknown } | null },
+>(
+	currentServer: T,
+) => ({
+	...currentServer,
+	sshKey: currentServer.sshKey
+		? omitSSHKeyPrivateKey(currentServer.sshKey)
+		: null,
+});
 
 export const findServersByUserId = async (userId: string) => {
 	const orgs = await db.query.organization.findMany({
