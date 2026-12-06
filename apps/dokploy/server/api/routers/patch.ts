@@ -28,6 +28,7 @@ import {
 	apiFindPatch,
 	apiTogglePatchEnabled,
 	apiUpdatePatch,
+	patchFilePathSchema,
 } from "@/server/db/schema";
 
 /**
@@ -206,7 +207,7 @@ export const patchRouter = createTRPCRouter({
 			z.object({
 				id: z.string().min(1),
 				type: z.enum(["application", "compose"]),
-				filePath: z.string(),
+				filePath: patchFilePathSchema,
 			}),
 		)
 		.query(async ({ input, ctx }) => {
@@ -245,7 +246,7 @@ export const patchRouter = createTRPCRouter({
 			z.object({
 				id: z.string().min(1),
 				type: z.enum(["application", "compose"]),
-				filePath: z.string(),
+				filePath: patchFilePathSchema,
 				content: z.string(),
 				patchType: z.enum(["create", "update"]).default("update"),
 			}),
@@ -295,7 +296,7 @@ export const patchRouter = createTRPCRouter({
 			z.object({
 				id: z.string().min(1),
 				type: z.enum(["application", "compose"]),
-				filePath: z.string(),
+				filePath: patchFilePathSchema,
 			}),
 		)
 		.mutation(async ({ input, ctx }) => {

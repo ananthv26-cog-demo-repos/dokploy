@@ -3,6 +3,10 @@ import { boolean, pgEnum, pgTable, text, unique } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { nanoid } from "nanoid";
 import { z } from "zod";
+import {
+	isSafePatchFilePath,
+	PATCH_FILE_PATH_ERROR,
+} from "../../utils/patch-file-path";
 import { applications } from "./application";
 import { compose } from "./compose";
 
@@ -53,8 +57,13 @@ export const patchRelations = relations(patch, ({ one }) => ({
 	}),
 }));
 
+export const patchFilePathSchema = z
+	.string()
+	.min(1)
+	.refine(isSafePatchFilePath, { message: PATCH_FILE_PATH_ERROR });
+
 const createSchema = createInsertSchema(patch, {
-	filePath: z.string().min(1),
+	filePath: patchFilePathSchema,
 	content: z.string(),
 	type: z.enum(["create", "update", "delete"]).optional(),
 	enabled: z.boolean().optional(),
