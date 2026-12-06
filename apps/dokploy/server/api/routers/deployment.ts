@@ -5,8 +5,11 @@ import {
 	findAllDeploymentsByComposeId,
 	findAllDeploymentsByServerId,
 	findAllDeploymentsCentralized,
+	findBackupById,
 	findDeploymentById,
+	findPreviewDeploymentById,
 	findScheduleById,
+	findVolumeBackupById,
 	IS_CLOUD,
 	removeDeployment,
 	resolveServicePath,
@@ -14,6 +17,7 @@ import {
 } from "@dokploy/server";
 import { db } from "@dokploy/server/db";
 import {
+	checkPermission,
 	checkServicePermissionAndAccess,
 	findMemberByUserId,
 } from "@dokploy/server/services/permission";
@@ -145,6 +149,65 @@ export const deploymentRouter = createTRPCRouter({
 						});
 					}
 				}
+			} else if (input.type === "server") {
+				await checkPermission(ctx, { deployment: ["read"] });
+				const targetServer = await findServerById(input.id);
+				if (targetServer.organizationId !== ctx.session.activeOrganizationId) {
+					throw new TRPCError({
+						code: "UNAUTHORIZED",
+						message: "You don't have access to this server.",
+					});
+				}
+			} else if (input.type === "previewDeployment") {
+				const preview = await findPreviewDeploymentById(input.id);
+				await checkServicePermissionAndAccess(ctx, preview.applicationId, {
+					deployment: ["read"],
+				});
+			} else if (input.type === "backup") {
+				const backup = await findBackupById(input.id);
+				const serviceId =
+					backup.postgresId ||
+					backup.mysqlId ||
+					backup.mariadbId ||
+					backup.mongoId ||
+					backup.libsqlId ||
+					backup.composeId;
+				if (serviceId) {
+					await checkServicePermissionAndAccess(ctx, serviceId, {
+						deployment: ["read"],
+					});
+				} else {
+					await checkPermission(ctx, { deployment: ["read"] });
+					if (
+						backup.destination.organizationId !==
+						ctx.session.activeOrganizationId
+					) {
+						throw new TRPCError({
+							code: "UNAUTHORIZED",
+							message: "You don't have access to this backup.",
+						});
+					}
+				}
+			} else if (input.type === "volumeBackup") {
+				const volumeBackup = await findVolumeBackupById(input.id);
+				const serviceId =
+					volumeBackup.applicationId ||
+					volumeBackup.postgresId ||
+					volumeBackup.mysqlId ||
+					volumeBackup.mariadbId ||
+					volumeBackup.mongoId ||
+					volumeBackup.redisId ||
+					volumeBackup.libsqlId ||
+					volumeBackup.composeId;
+				if (!serviceId) {
+					throw new TRPCError({
+						code: "NOT_FOUND",
+						message: "Volume backup service not found",
+					});
+				}
+				await checkServicePermissionAndAccess(ctx, serviceId, {
+					deployment: ["read"],
+				});
 			} else {
 				await checkServicePermissionAndAccess(ctx, input.id, {
 					deployment: ["read"],

@@ -1,5 +1,17 @@
 import { db } from "@dokploy/server/db";
-import { member, organizationRole } from "@dokploy/server/db/schema";
+import {
+	applications,
+	compose,
+	libsql,
+	mariadb,
+	member,
+	mongo,
+	mysql,
+	organizationRole,
+	postgres,
+	projects,
+	redis,
+} from "@dokploy/server/db/schema";
 import { hasValidLicense } from "@dokploy/server/services/proprietary/license-key";
 import { TRPCError } from "@trpc/server";
 import { and, eq } from "drizzle-orm";
@@ -241,6 +253,86 @@ export const checkProjectAccess = async (
 	}
 };
 
+const serviceOrganizationQuery = {
+	columns: {},
+	with: {
+		environment: {
+			columns: {},
+			with: { project: { columns: { organizationId: true } } },
+		},
+	},
+} as const;
+
+export const findServiceOrganizationId = async (
+	serviceId: string,
+): Promise<string | null> => {
+	const results = await Promise.all([
+		db.query.applications.findFirst({
+			where: eq(applications.applicationId, serviceId),
+			...serviceOrganizationQuery,
+		}),
+		db.query.compose.findFirst({
+			where: eq(compose.composeId, serviceId),
+			...serviceOrganizationQuery,
+		}),
+		db.query.postgres.findFirst({
+			where: eq(postgres.postgresId, serviceId),
+			...serviceOrganizationQuery,
+		}),
+		db.query.mysql.findFirst({
+			where: eq(mysql.mysqlId, serviceId),
+			...serviceOrganizationQuery,
+		}),
+		db.query.mariadb.findFirst({
+			where: eq(mariadb.mariadbId, serviceId),
+			...serviceOrganizationQuery,
+		}),
+		db.query.mongo.findFirst({
+			where: eq(mongo.mongoId, serviceId),
+			...serviceOrganizationQuery,
+		}),
+		db.query.redis.findFirst({
+			where: eq(redis.redisId, serviceId),
+			...serviceOrganizationQuery,
+		}),
+		db.query.libsql.findFirst({
+			where: eq(libsql.libsqlId, serviceId),
+			...serviceOrganizationQuery,
+		}),
+	]);
+	const found = results.find((result) => result);
+	return found?.environment?.project?.organizationId ?? null;
+};
+
+const assertServiceInOrganization = async (
+	serviceId: string,
+	organizationId: string,
+) => {
+	const serviceOrganizationId = await findServiceOrganizationId(serviceId);
+	if (!serviceOrganizationId || serviceOrganizationId !== organizationId) {
+		throw new TRPCError({
+			code: "UNAUTHORIZED",
+			message: "You don't have access to this service",
+		});
+	}
+};
+
+const assertProjectInOrganization = async (
+	projectId: string,
+	organizationId: string,
+) => {
+	const project = await db.query.projects.findFirst({
+		where: eq(projects.projectId, projectId),
+		columns: { organizationId: true },
+	});
+	if (!project || project.organizationId !== organizationId) {
+		throw new TRPCError({
+			code: "UNAUTHORIZED",
+			message: "You don't have access to this project",
+		});
+	}
+};
+
 export const checkServicePermissionAndAccess = async (
 	ctx: PermissionCtx,
 	serviceId: string,
@@ -250,6 +342,7 @@ export const checkServicePermissionAndAccess = async (
 	const organizationId = ctx.session.activeOrganizationId;
 	const memberRecord = await findMemberByUserId(userId, organizationId);
 	await checkPermission(ctx, permissions);
+	await assertServiceInOrganization(serviceId, organizationId);
 	if (memberRecord.role !== "owner" && memberRecord.role !== "admin") {
 		if (!memberRecord.accessedServices.includes(serviceId)) {
 			throw new TRPCError({
@@ -270,6 +363,12 @@ export const checkServiceAccess = async (
 	const memberRecord = await findMemberByUserId(userId, organizationId);
 
 	await checkPermission(ctx, { service: [action] });
+
+	if (action === "create") {
+		await assertProjectInOrganization(serviceId, organizationId);
+	} else {
+		await assertServiceInOrganization(serviceId, organizationId);
+	}
 
 	if (memberRecord.role !== "owner" && memberRecord.role !== "admin") {
 		if (action === "create") {
