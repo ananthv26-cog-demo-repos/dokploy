@@ -39,7 +39,7 @@ export const sshKeysRelations = relations(sshKeys, ({ many, one }) => ({
 
 const createSchema = createInsertSchema(
 	sshKeys,
-	/* Private key is not stored in the DB */
+	/* privateKey is stored server-side only; never return it from API responses */
 	sshKeyCreate.omit({ privateKey: true }).shape,
 );
 

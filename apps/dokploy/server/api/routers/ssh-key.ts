@@ -1,6 +1,8 @@
 import {
 	createSshKey,
 	findSSHKeyById,
+	findSSHKeyPublicById,
+	findSSHKeysByOrganizationId,
 	generateSSHKey,
 	removeSSHKeyById,
 	updateSSHKeyById,
@@ -71,7 +73,7 @@ export const sshRouter = createTRPCRouter({
 	one: withPermission("sshKeys", "read")
 		.input(apiFindOneSshKey)
 		.query(async ({ input, ctx }) => {
-			const sshKey = await findSSHKeyById(input.sshKeyId);
+			const sshKey = await findSSHKeyPublicById(input.sshKeyId);
 
 			if (sshKey.organizationId !== ctx.session.activeOrganizationId) {
 				throw new TRPCError({
@@ -82,10 +84,7 @@ export const sshRouter = createTRPCRouter({
 			return sshKey;
 		}),
 	all: withPermission("sshKeys", "read").query(async ({ ctx }) => {
-		return await db.query.sshKeys.findMany({
-			where: eq(sshKeys.organizationId, ctx.session.activeOrganizationId),
-			orderBy: desc(sshKeys.createdAt),
-		});
+		return await findSSHKeysByOrganizationId(ctx.session.activeOrganizationId);
 	}),
 	allForApps: protectedProcedure.query(async ({ ctx }) => {
 		return await db.query.sshKeys.findMany({

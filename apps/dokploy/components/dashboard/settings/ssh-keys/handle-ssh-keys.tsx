@@ -3,7 +3,7 @@ import { DownloadIcon, PenBoxIcon, PlusIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
-import type { z } from "zod";
+import { z } from "zod";
 import { AlertBlock } from "@/components/shared/alert-block";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,6 +30,9 @@ import { api } from "@/utils/api";
 
 type SSHKey = z.infer<typeof sshKeyCreate>;
 
+// The private key is never returned by the API, so it is not editable.
+const sshKeyEdit = sshKeyCreate.extend({ privateKey: z.string() });
+
 interface Props {
 	sshKeyId?: string;
 }
@@ -55,7 +58,7 @@ export const HandleSSHKeys = ({ sshKeyId }: Props) => {
 	const generateMutation = api.sshKey.generate.useMutation();
 
 	const form = useForm<SSHKey>({
-		resolver: zodResolver(sshKeyCreate),
+		resolver: zodResolver(sshKeyId ? sshKeyEdit : sshKeyCreate),
 		defaultValues: {
 			name: "",
 			description: "",
@@ -69,6 +72,7 @@ export const HandleSSHKeys = ({ sshKeyId }: Props) => {
 			form.reset({
 				...data,
 				description: data.description || undefined,
+				privateKey: "",
 			});
 		} else {
 			form.reset();
@@ -233,25 +237,27 @@ export const HandleSSHKeys = ({ sshKeyId }: Props) => {
 								);
 							}}
 						/>
-						<FormField
-							control={form.control}
-							name="privateKey"
-							render={({ field }) => (
-								<FormItem>
-									<div className="space-y-0.5">
-										<FormLabel>Private Key</FormLabel>
-									</div>
-									<FormControl>
-										<Textarea
-											placeholder={"-----BEGIN RSA PRIVATE KEY-----"}
-											rows={5}
-											{...field}
-										/>
-									</FormControl>
-									<FormMessage />
-								</FormItem>
-							)}
-						/>
+						{!sshKeyId && (
+							<FormField
+								control={form.control}
+								name="privateKey"
+								render={({ field }) => (
+									<FormItem>
+										<div className="space-y-0.5">
+											<FormLabel>Private Key</FormLabel>
+										</div>
+										<FormControl>
+											<Textarea
+												placeholder={"-----BEGIN RSA PRIVATE KEY-----"}
+												rows={5}
+												{...field}
+											/>
+										</FormControl>
+										<FormMessage />
+									</FormItem>
+								)}
+							/>
+						)}
 						<FormField
 							control={form.control}
 							name="publicKey"

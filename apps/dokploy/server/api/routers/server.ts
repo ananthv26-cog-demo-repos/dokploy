@@ -14,6 +14,7 @@ import {
 	serverSetup,
 	serverValidate,
 	setupMonitoring,
+	toPublicServer,
 	updateServerById,
 } from "@dokploy/server";
 import { db } from "@dokploy/server/db";
@@ -105,7 +106,7 @@ export const serverRouter = createTRPCRouter({
 				});
 			}
 
-			return server;
+			return toPublicServer(server);
 		}),
 	getDefaultCommand: withPermission("server", "read")
 		.input(apiFindOneServer)
@@ -436,7 +437,7 @@ export const serverRouter = createTRPCRouter({
 					await updateServersBasedOnQuantity(admin.id, admin.serversQuantity);
 				}
 
-				return currentServer;
+				return toPublicServer(currentServer);
 			} catch (error) {
 				throw error;
 			}
