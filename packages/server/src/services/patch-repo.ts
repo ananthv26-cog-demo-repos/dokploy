@@ -1,6 +1,7 @@
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { paths } from "@dokploy/server/constants";
 import { TRPCError } from "@trpc/server";
+import { quote } from "shell-quote";
 import { execAsync, execAsyncRemote } from "../utils/process/execAsync";
 import { cloneBitbucketRepository } from "../utils/providers/bitbucket";
 import { cloneGitRepository } from "../utils/providers/git";
@@ -77,15 +78,49 @@ interface DirectoryEntry {
 	children?: DirectoryEntry[];
 }
 
+const resolvePatchRepo = async ({ type, id }: PatchRepoConfig) => {
+	const entity =
+		type === "application"
+			? await findApplicationById(id)
+			: await findComposeById(id);
+	const serverId =
+		"buildServerId" in entity
+			? entity.buildServerId || entity.serverId
+			: entity.serverId;
+	const { PATCH_REPOS_PATH } = paths(!!serverId);
+	const repoPath = join(PATCH_REPOS_PATH, type, entity.appName);
+	return { repoPath, serverId };
+};
+
+export const resolvePatchRepoFilePath = (
+	repoPath: string,
+	filePath: string,
+): string => {
+	const root = resolve(repoPath);
+	const fullPath = resolve(root, filePath);
+	if (
+		!filePath ||
+		filePath.includes("\0") ||
+		!fullPath.startsWith(`${root}${sep}`)
+	) {
+		throw new TRPCError({
+			code: "BAD_REQUEST",
+			message: "Invalid file path",
+		});
+	}
+	return fullPath;
+};
+
 /**
  * Read directory tree of the patch repo
  */
-export const readPatchRepoDirectory = async (
-	repoPath: string,
-	serverId?: string | null,
-): Promise<DirectoryEntry[]> => {
+export const readPatchRepoDirectory = async ({
+	type,
+	id,
+}: PatchRepoConfig): Promise<DirectoryEntry[]> => {
+	const { repoPath, serverId } = await resolvePatchRepo({ type, id });
 	// Use git ls-tree to get tracked files only
-	const command = `cd "${repoPath}" && git ls-tree -r --name-only HEAD`;
+	const command = `cd ${quote([repoPath])} && git ls-tree -r --name-only HEAD`;
 
 	let stdout: string;
 	try {
@@ -149,26 +184,10 @@ export const readPatchRepoFile = async (
 	type: "application" | "compose",
 	filePath: string,
 ) => {
-	let serverId: string | null = null;
+	const { repoPath, serverId } = await resolvePatchRepo({ type, id });
+	const fullPath = resolvePatchRepoFilePath(repoPath, filePath);
 
-	if (type === "application") {
-		const application = await findApplicationById(id);
-		serverId = application.buildServerId || application.serverId;
-	} else {
-		const compose = await findComposeById(id);
-		serverId = compose.serverId;
-	}
-	const { PATCH_REPOS_PATH } = paths(!!serverId);
-
-	const application =
-		type === "application"
-			? await findApplicationById(id)
-			: await findComposeById(id);
-
-	const repoPath = join(PATCH_REPOS_PATH, type, application.appName);
-	const fullPath = join(repoPath, filePath);
-
-	const command = `cat "${fullPath}"`;
+	const command = `cat -- ${quote([fullPath])}`;
 
 	if (serverId) {
 		const result = await execAsyncRemote(serverId, command);

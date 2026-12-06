@@ -183,22 +183,13 @@ export const patchRouter = createTRPCRouter({
 			z.object({
 				id: z.string().min(1),
 				type: z.enum(["application", "compose"]),
-				repoPath: z.string(),
 			}),
 		)
 		.query(async ({ input, ctx }) => {
 			await checkServicePermissionAndAccess(ctx, input.id, {
 				service: ["read"],
 			});
-			let serverId: string | null = null;
-			if (input.type === "application") {
-				const app = await findApplicationById(input.id);
-				serverId = app.serverId;
-			} else {
-				const compose = await findComposeById(input.id);
-				serverId = compose.serverId;
-			}
-			return await readPatchRepoDirectory(input.repoPath, serverId);
+			return await readPatchRepoDirectory({ id: input.id, type: input.type });
 		}),
 
 	readRepoFile: protectedProcedure
