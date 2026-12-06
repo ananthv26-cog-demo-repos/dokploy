@@ -38,6 +38,11 @@ import { z } from "zod";
 import { apiKeyNameSchema } from "@/lib/api-keys";
 import { audit } from "@/server/api/utils/audit";
 import {
+	fetchMonitoringMetrics,
+	monitoringDataPointsSchema,
+	resolveMonitoringTarget,
+} from "@/server/utils/monitoring";
+import {
 	adminProcedure,
 	createTRPCRouter,
 	protectedProcedure,
@@ -434,13 +439,12 @@ export const userRouter = createTRPCRouter({
 	getContainerMetrics: withPermission("monitoring", "read")
 		.input(
 			z.object({
-				url: z.string(),
-				token: z.string(),
+				serverId: z.string().optional(),
 				appName: z.string(),
-				dataPoints: z.string(),
+				dataPoints: monitoringDataPointsSchema,
 			}),
 		)
-		.query(async ({ input }) => {
+		.query(async ({ input, ctx }) => {
 			try {
 				if (!input.appName) {
 					throw new Error(
@@ -451,14 +455,15 @@ export const userRouter = createTRPCRouter({
 						].join("\n"),
 					);
 				}
-				const url = new URL(`${input.url}/metrics/containers`);
-				url.searchParams.append("limit", input.dataPoints);
-				url.searchParams.append("appName", input.appName);
-				const response = await fetch(url.toString(), {
-					headers: {
-						Authorization: `Bearer ${input.token}`,
-					},
-				});
+				const target = await resolveMonitoringTarget(
+					ctx.session,
+					input.serverId,
+				);
+				const response = await fetchMonitoringMetrics(
+					target,
+					"/metrics/containers",
+					{ limit: input.dataPoints, appName: input.appName },
+				);
 				if (!response.ok) {
 					throw new Error(
 						`Error ${response.status}: ${response.statusText}. Please verify that the application "${input.appName}" is running and this service is included in the monitoring configuration.`,
