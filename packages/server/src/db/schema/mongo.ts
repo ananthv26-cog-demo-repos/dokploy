@@ -40,6 +40,8 @@ import {
 	APP_NAME_REGEX,
 	DATABASE_PASSWORD_MESSAGE,
 	DATABASE_PASSWORD_REGEX,
+	DATABASE_USER_MESSAGE,
+	DATABASE_USER_REGEX,
 	encryptedText,
 	generateAppName,
 } from "./utils";
@@ -120,7 +122,10 @@ const createSchema = createInsertSchema(mongo, {
 	databasePassword: z.string().regex(DATABASE_PASSWORD_REGEX, {
 		message: DATABASE_PASSWORD_MESSAGE,
 	}),
-	databaseUser: z.string().min(1),
+	databaseUser: z
+		.string()
+		.min(1)
+		.regex(DATABASE_USER_REGEX, DATABASE_USER_MESSAGE),
 	dockerImage: z.string().default("mongo:15"),
 	command: z.string().optional(),
 	args: z.array(z.string()).optional(),

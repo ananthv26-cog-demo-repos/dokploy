@@ -45,6 +45,12 @@ export const APP_NAME_MESSAGE =
 export const DATABASE_PASSWORD_REGEX =
 	/^[a-zA-Z0-9@#%^&*()_+\-=[\]{}|;:,.<>?~`]*$/;
 
+/** Database user: letters, numbers, dots, underscores, hyphens; must not start with a dot or hyphen. */
+export const DATABASE_USER_REGEX = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,62}$/;
+
+export const DATABASE_USER_MESSAGE =
+	"Database user can only contain letters, numbers, dots, underscores and hyphens (max 63 characters, must not start with a dot or hyphen)";
+
 export const DATABASE_PASSWORD_MESSAGE =
 	"Password contains invalid characters. Please avoid: $ ! ' \" \\ / and space characters for database compatibility";
 
