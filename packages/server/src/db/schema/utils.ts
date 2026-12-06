@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import { decryptValue, encryptValue } from "@dokploy/server/lib/encryption";
 import { generatePassword } from "@dokploy/server/templates";
 import { faker } from "@faker-js/faker";
@@ -40,6 +41,31 @@ export const APP_NAME_REGEX = /^[a-zA-Z0-9._-]+$/;
 
 export const APP_NAME_MESSAGE =
 	"App name can only contain letters, numbers, dots, underscores and hyphens";
+
+/** Compose path: relative path using letters, numbers and . _ - / @ + only (no shell metacharacters). */
+export const COMPOSE_PATH_REGEX = /^[a-zA-Z0-9._\-/@+]{1,500}$/;
+
+export const COMPOSE_PATH_MESSAGE =
+	"Compose path must be a relative path inside the repository and can only contain letters, numbers and . _ - / @ +";
+
+export const isSafeComposePath = (composePath: unknown): boolean => {
+	if (
+		typeof composePath !== "string" ||
+		!COMPOSE_PATH_REGEX.test(composePath)
+	) {
+		return false;
+	}
+	if (composePath.startsWith("/") || composePath.startsWith("-")) {
+		return false;
+	}
+	const normalized = posix.normalize(composePath);
+	return (
+		normalized !== "." &&
+		normalized !== ".." &&
+		!normalized.startsWith("../") &&
+		!normalized.startsWith("-")
+	);
+};
 
 /** Database password: blocks shell-dangerous characters like $ ! ' " \ / and spaces. */
 export const DATABASE_PASSWORD_REGEX =
