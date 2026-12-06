@@ -3,8 +3,10 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { paths } from "@dokploy/server/constants";
 import type { Domain } from "@dokploy/server/services/domain";
+import { quote } from "shell-quote";
 import { parse, stringify } from "yaml";
 import { encodeBase64 } from "../docker/utils";
+import { resolveSafePath } from "../filesystem/safe-path";
 import { execAsync, execAsyncRemote } from "../process/execAsync";
 import type { FileConfig, HttpLoadBalancerService } from "./file-types";
 
@@ -233,13 +235,16 @@ export const writeTraefikConfigInPath = async (
 	traefikConfig: string,
 	serverId?: string,
 ) => {
+	const { MAIN_TRAEFIK_PATH } = paths(!!serverId);
+	const configPath = resolveSafePath(MAIN_TRAEFIK_PATH, pathFile, {
+		allowAbsolute: true,
+	});
 	try {
-		const configPath = path.join(pathFile);
 		if (serverId) {
 			const encoded = encodeBase64(traefikConfig);
 			await execAsyncRemote(
 				serverId,
-				`echo "${encoded}" | base64 -d > "${configPath}"`,
+				`echo "${encoded}" | base64 -d > ${quote([configPath])}`,
 			);
 		} else {
 			fs.writeFileSync(configPath, traefikConfig, "utf8");

@@ -1,6 +1,7 @@
 import {
 	createCertificate,
 	findCertificateById,
+	findServerById,
 	IS_CLOUD,
 	removeCertificateById,
 	updateCertificate,
@@ -26,6 +27,15 @@ export const certificateRouter = createTRPCRouter({
 					code: "UNAUTHORIZED",
 					message: "Please set a server to create a certificate",
 				});
+			}
+			if (input.serverId) {
+				const server = await findServerById(input.serverId);
+				if (server.organizationId !== ctx.session.activeOrganizationId) {
+					throw new TRPCError({
+						code: "UNAUTHORIZED",
+						message: "You are not allowed to use this server",
+					});
+				}
 			}
 			const cert = await createCertificate(
 				input,

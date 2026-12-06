@@ -45,6 +45,12 @@ export const apiCreateCertificate = createInsertSchema(certificates, {
 	privateKey: z.string().min(1),
 	autoRenew: z.boolean().optional(),
 	serverId: z.string().optional(),
+}).pick({
+	name: true,
+	certificateData: true,
+	privateKey: true,
+	autoRenew: true,
+	serverId: true,
 });
 
 export const apiFindCertificate = z.object({

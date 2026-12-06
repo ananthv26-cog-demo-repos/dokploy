@@ -2,6 +2,7 @@ import fs, { promises as fsPromises } from "node:fs";
 import path from "node:path";
 import { paths } from "@dokploy/server/constants";
 import type { Application } from "@dokploy/server/services/application";
+import { quote } from "shell-quote";
 import { execAsync, execAsyncRemote } from "../process/execAsync";
 
 export const recreateDirectory = async (pathFolder: string): Promise<void> => {
@@ -20,7 +21,7 @@ export const recreateDirectoryRemote = async (
 	try {
 		await execAsyncRemote(
 			serverId,
-			`rm -rf ${pathFolder}; mkdir -p ${pathFolder}`,
+			`rm -rf ${quote([pathFolder])}; mkdir -p ${quote([pathFolder])}`,
 		);
 	} catch (error) {
 		console.error(`Error recreating directory '${pathFolder}':`, error);
@@ -31,13 +32,13 @@ export const removeDirectoryIfExistsContent = async (
 	path: string,
 ): Promise<void> => {
 	if (fs.existsSync(path) && fs.readdirSync(path).length !== 0) {
-		await execAsync(`rm -rf ${path}`);
+		await execAsync(`rm -rf ${quote([path])}`);
 	}
 };
 
 export const removeFileOrDirectory = async (path: string) => {
 	try {
-		await execAsync(`rm -rf ${path}`);
+		await execAsync(`rm -rf ${quote([path])}`);
 	} catch (error) {
 		console.error(`Error removing ${path}: ${error}`);
 		throw error;
