@@ -3,6 +3,7 @@ import { pgEnum, pgTable, text } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { nanoid } from "nanoid";
 import { z } from "zod";
+import { isSafeRelativePath } from "../../utils/filesystem/safe-path";
 import { applications } from "./application";
 import { compose } from "./compose";
 import { libsql } from "./libsql";
@@ -109,7 +110,13 @@ const createSchema = createInsertSchema(mounts, {
 	content: z.string().optional(),
 	mountPath: z.string().min(1),
 	mountId: z.string().optional(),
-	filePath: z.string().optional(),
+	filePath: z
+		.string()
+		.refine((value) => value === "" || isSafeRelativePath(value), {
+			message:
+				"Invalid file path: use a relative path without '..' or special characters",
+		})
+		.optional(),
 	serviceType: z.enum([
 		"application",
 		"postgres",

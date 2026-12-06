@@ -119,7 +119,6 @@ export const HandleCertificate = ({ certificateId }: Props) => {
 			: createMutation.mutateAsync({
 					...basePayload,
 					serverId: data.serverId === "dokploy" ? undefined : data.serverId,
-					organizationId: "",
 				});
 
 		await promise

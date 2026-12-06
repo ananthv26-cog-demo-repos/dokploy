@@ -6,9 +6,16 @@ import {
 	type apiCreateCertificate,
 	certificates,
 } from "@dokploy/server/db/schema";
+import { generateAppName } from "@dokploy/server/db/schema/utils";
 import { removeDirectoryIfExistsContent } from "@dokploy/server/utils/filesystem/directory";
+import {
+	isSafePathSegment,
+	resolveSafePath,
+	UnsafePathError,
+} from "@dokploy/server/utils/filesystem/safe-path";
 import { TRPCError } from "@trpc/server";
 import { eq } from "drizzle-orm";
+import { quote } from "shell-quote";
 import { stringify } from "yaml";
 import type { z } from "zod";
 import { encodeBase64 } from "../utils/docker/utils";
@@ -38,7 +45,12 @@ export const createCertificate = async (
 	const certificate = await db
 		.insert(certificates)
 		.values({
-			...certificateData,
+			name: certificateData.name,
+			certificateData: certificateData.certificateData,
+			privateKey: certificateData.privateKey,
+			autoRenew: certificateData.autoRenew,
+			serverId: certificateData.serverId,
+			certificatePath: generateAppName("certificate"),
 			organizationId: organizationId,
 		})
 		.returning();
@@ -57,15 +69,40 @@ export const createCertificate = async (
 	return cer;
 };
 
+export const getCertificateDir = (
+	certificatePath: string,
+	serverId?: string | null,
+) => {
+	if (!isSafePathSegment(certificatePath)) {
+		throw new UnsafePathError(
+			`Invalid certificate path: ${JSON.stringify(certificatePath)}`,
+		);
+	}
+	const { CERTIFICATES_PATH } = paths(!!serverId);
+	return resolveSafePath(CERTIFICATES_PATH, certificatePath);
+};
+
 export const removeCertificateById = async (certificateId: string) => {
 	const certificate = await findCertificateById(certificateId);
-	const { CERTIFICATES_PATH } = paths(!!certificate.serverId);
-	const certDir = path.join(CERTIFICATES_PATH, certificate.certificatePath);
 
-	if (certificate.serverId) {
-		await execAsyncRemote(certificate.serverId, `rm -rf ${certDir}`);
-	} else {
-		await removeDirectoryIfExistsContent(certDir);
+	let certDir: string | null = null;
+	try {
+		certDir = getCertificateDir(
+			certificate.certificatePath,
+			certificate.serverId,
+		);
+	} catch (error) {
+		console.error(
+			`Skipping file removal for certificate ${certificateId}: ${error}`,
+		);
+	}
+
+	if (certDir) {
+		if (certificate.serverId) {
+			await execAsyncRemote(certificate.serverId, `rm -rf ${quote([certDir])}`);
+		} else {
+			await removeDirectoryIfExistsContent(certDir);
+		}
 	}
 
 	const result = await db
@@ -83,9 +120,28 @@ export const removeCertificateById = async (certificateId: string) => {
 	return result;
 };
 
+export const getCreateCertificateFilesCommand = (
+	certDir: string,
+	certificateData: string,
+	privateKey: string,
+	yamlConfig: string,
+) => {
+	const crtPath = path.join(certDir, "chain.crt");
+	const keyPath = path.join(certDir, "privkey.key");
+	const configFile = path.join(certDir, "certificate.yml");
+	return `
+			mkdir -p ${quote([certDir])};
+			echo "${encodeBase64(certificateData)}" | base64 -d > ${quote([crtPath])};
+			echo "${encodeBase64(privateKey)}" | base64 -d > ${quote([keyPath])};
+			echo "${encodeBase64(yamlConfig)}" | base64 -d > ${quote([configFile])};
+		`;
+};
+
 const createCertificateFiles = async (certificate: Certificate) => {
-	const { CERTIFICATES_PATH } = paths(!!certificate.serverId);
-	const certDir = path.join(CERTIFICATES_PATH, certificate.certificatePath);
+	const certDir = getCertificateDir(
+		certificate.certificatePath,
+		certificate.serverId,
+	);
 	const crtPath = path.join(certDir, "chain.crt");
 	const keyPath = path.join(certDir, "privkey.key");
 
@@ -105,14 +161,12 @@ const createCertificateFiles = async (certificate: Certificate) => {
 	const configFile = path.join(certDir, "certificate.yml");
 
 	if (certificate.serverId) {
-		const certificateData = encodeBase64(certificate.certificateData);
-		const privateKey = encodeBase64(certificate.privateKey);
-		const command = `
-			mkdir -p ${certDir};
-			echo "${certificateData}" | base64 -d > "${crtPath}";
-			echo "${privateKey}" | base64 -d > "${keyPath}";
-			echo "${yamlConfig}" > "${configFile}";
-		`;
+		const command = getCreateCertificateFilesCommand(
+			certDir,
+			certificate.certificateData,
+			certificate.privateKey,
+			yamlConfig,
+		);
 
 		await execAsyncRemote(certificate.serverId, command);
 	} else {

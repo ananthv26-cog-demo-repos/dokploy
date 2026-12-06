@@ -10,6 +10,7 @@ import {
 import { createInsertSchema } from "drizzle-zod";
 import { nanoid } from "nanoid";
 import { z } from "zod";
+import { resolveSafePath } from "../../utils/filesystem/safe-path";
 import { account, apikey, organization } from "./account";
 import { backups } from "./backups";
 import { projects } from "./project";
@@ -167,11 +168,25 @@ export const apiTraefikConfig = z.object({
 	traefikConfig: z.string().min(1),
 });
 
-export const apiModifyTraefikConfig = z.object({
-	path: z.string().min(1),
-	traefikConfig: z.string().min(1),
-	serverId: z.string().optional(),
-});
+export const apiModifyTraefikConfig = z
+	.object({
+		path: z.string().min(1),
+		traefikConfig: z.string().min(1),
+		serverId: z.string().optional(),
+	})
+	.superRefine((data, ctx) => {
+		const { MAIN_TRAEFIK_PATH } = paths(!!data.serverId);
+		try {
+			resolveSafePath(MAIN_TRAEFIK_PATH, data.path, { allowAbsolute: true });
+		} catch {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				path: ["path"],
+				message:
+					"Invalid path: path traversal or unauthorized directory access detected",
+			});
+		}
+	});
 export const apiReadTraefikConfig = z.object({
 	path: z
 		.string()
