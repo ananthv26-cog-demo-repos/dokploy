@@ -1,6 +1,7 @@
 import path from "node:path";
 import { TRPCError } from "@trpc/server";
 import { eq } from "drizzle-orm";
+import { quote } from "shell-quote";
 import type { z } from "zod";
 import { paths } from "../constants";
 import { db } from "../db";
@@ -9,8 +10,28 @@ import type {
 	updateScheduleSchema,
 } from "../db/schema/schedule";
 import { type Schedule, schedules } from "../db/schema/schedule";
+import { APP_NAME_REGEX } from "../db/schema/utils";
 import { encodeBase64 } from "../utils/docker/utils";
 import { execAsync, execAsyncRemote } from "../utils/process/execAsync";
+
+export const isValidScheduleAppName = (appName?: string | null) =>
+	!!appName &&
+	appName !== "." &&
+	appName !== ".." &&
+	APP_NAME_REGEX.test(appName);
+
+export const getScheduleDirectory = (
+	schedulesPath: string,
+	appName?: string | null,
+) => {
+	if (!isValidScheduleAppName(appName)) {
+		throw new TRPCError({
+			code: "BAD_REQUEST",
+			message: "Invalid schedule app name",
+		});
+	}
+	return path.join(schedulesPath, appName as string);
+};
 
 export type ScheduleExtended = Awaited<ReturnType<typeof findScheduleById>>;
 
@@ -99,12 +120,14 @@ export const deleteSchedule = async (scheduleId: string) => {
 		schedule?.compose?.serverId;
 	const { SCHEDULES_PATH } = paths(!!serverId);
 
-	const fullPath = path.join(SCHEDULES_PATH, schedule?.appName || "");
-	const command = `rm -rf ${fullPath}`;
-	if (serverId) {
-		await execAsyncRemote(serverId, command);
-	} else {
-		await execAsync(command);
+	if (isValidScheduleAppName(schedule?.appName)) {
+		const fullPath = getScheduleDirectory(SCHEDULES_PATH, schedule.appName);
+		const command = `rm -rf ${quote([fullPath])}`;
+		if (serverId) {
+			await execAsyncRemote(serverId, command);
+		} else {
+			await execAsync(command);
+		}
 	}
 
 	const scheduleResult = await db
@@ -149,7 +172,9 @@ export const updateSchedule = async (
 
 const handleScript = async (schedule: Schedule) => {
 	const { SCHEDULES_PATH } = paths(!!schedule?.serverId);
-	const fullPath = path.join(SCHEDULES_PATH, schedule?.appName || "");
+	const fullPath = getScheduleDirectory(SCHEDULES_PATH, schedule?.appName);
+	const quotedDir = quote([fullPath]);
+	const quotedScript = quote([path.join(fullPath, "script.sh")]);
 
 	// Add PID and Schedule ID echo by default to all scripts
 	const scriptWithPid = `echo "PID: $$ | Schedule ID: ${schedule.scheduleId}"
@@ -157,11 +182,11 @@ ${schedule?.script || ""}`;
 
 	const encodedContent = encodeBase64(scriptWithPid);
 	const script = `
-	 	 mkdir -p ${fullPath}
-	 	 rm -f ${fullPath}/script.sh
-		 touch ${fullPath}/script.sh
-		 chmod +x ${fullPath}/script.sh
-		 echo "${encodedContent}" | base64 -d > ${fullPath}/script.sh
+	 	 mkdir -p ${quotedDir}
+	 	 rm -f ${quotedScript}
+		 touch ${quotedScript}
+		 chmod +x ${quotedScript}
+		 echo ${quote([encodedContent])} | base64 -d > ${quotedScript}
 	`;
 
 	if (schedule?.scheduleType === "dokploy-server") {

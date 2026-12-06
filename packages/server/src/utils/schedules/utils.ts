@@ -7,8 +7,12 @@ import {
 	updateDeployment,
 	updateDeploymentStatus,
 } from "@dokploy/server/services/deployment";
-import { findScheduleById } from "@dokploy/server/services/schedule";
+import {
+	findScheduleById,
+	getScheduleDirectory,
+} from "@dokploy/server/services/schedule";
 import { scheduledJobs, scheduleJob as scheduleJobNode } from "node-schedule";
+import { quote } from "shell-quote";
 import { getComposeContainer, getServiceContainer } from "../docker/utils";
 import { execAsyncRemote } from "../process/execAsync";
 import { spawnAsync } from "../process/spawnAsync";
@@ -128,7 +132,7 @@ export const runCommand = async (scheduleId: string) => {
 		try {
 			const writeStream = createWriteStream(deployment.logPath, { flags: "a" });
 			const { SCHEDULES_PATH } = paths();
-			const fullPath = path.join(SCHEDULES_PATH, appName || "");
+			const fullPath = getScheduleDirectory(SCHEDULES_PATH, appName);
 
 			await spawnAsync(
 				"bash",
@@ -157,15 +161,17 @@ export const runCommand = async (scheduleId: string) => {
 	} else if (scheduleType === "server") {
 		try {
 			const { SCHEDULES_PATH } = paths(true);
-			const fullPath = path.join(SCHEDULES_PATH, appName || "");
+			const fullPath = getScheduleDirectory(SCHEDULES_PATH, appName);
+			const scriptPath = quote([path.join(fullPath, "script.sh")]);
+			const logPath = quote([deployment.logPath]);
 			const command = `
 				set -e
-				echo "Running script" >> ${deployment.logPath};
-				bash -c ${fullPath}/script.sh 2>&1 | tee -a ${deployment.logPath} || { 
-					echo "❌ Command failed" >> ${deployment.logPath};
+				echo "Running script" >> ${logPath};
+				bash -c ${scriptPath} 2>&1 | tee -a ${logPath} || { 
+					echo "❌ Command failed" >> ${logPath};
 					exit 1;
 				  }
-				echo "✅ Command executed successfully" >> ${deployment.logPath};
+				echo "✅ Command executed successfully" >> ${logPath};
 			`;
 			await execAsyncRemote(serverId, command, async (data) => {
 				// we need to extract the PID and Schedule ID from the data
