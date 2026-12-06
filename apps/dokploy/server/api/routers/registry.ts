@@ -3,6 +3,7 @@ import {
 	execAsyncRemote,
 	execFileAsync,
 	findRegistryById,
+	getAccessibleServerIds,
 	IS_CLOUD,
 	removeRegistry,
 	updateRegistry,
@@ -10,6 +11,7 @@ import {
 import { db } from "@dokploy/server/db";
 import { TRPCError } from "@trpc/server";
 import { eq } from "drizzle-orm";
+import { quote } from "shell-quote";
 import { audit } from "@/server/api/utils/audit";
 import {
 	apiCreateRegistry,
@@ -102,7 +104,16 @@ export const registryRouter = createTRPCRouter({
 		}),
 	testRegistry: withPermission("registry", "read")
 		.input(apiTestRegistry)
-		.mutation(async ({ input }) => {
+		.mutation(async ({ input, ctx }) => {
+			if (input.serverId && input.serverId !== "none") {
+				const accessibleIds = await getAccessibleServerIds(ctx.session);
+				if (!accessibleIds.has(input.serverId)) {
+					throw new TRPCError({
+						code: "UNAUTHORIZED",
+						message: "You are not authorized to access this server",
+					});
+				}
+			}
 			try {
 				const args = [
 					"login",
@@ -122,7 +133,7 @@ export const registryRouter = createTRPCRouter({
 				if (input.serverId && input.serverId !== "none") {
 					await execAsyncRemote(
 						input.serverId,
-						`echo ${input.password} | docker ${args.join(" ")}`,
+						`printf '%s' ${quote([input.password])} | docker ${quote(args)}`,
 					);
 				} else {
 					await execFileAsync("docker", args, {
