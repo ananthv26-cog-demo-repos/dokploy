@@ -47,7 +47,7 @@ export const PatchEditor = ({ id, type, repoPath, onClose }: Props) => {
 	const utils = api.useUtils();
 	const { data: directories, isPending: isDirLoading } =
 		api.patch.readRepoDirectories.useQuery(
-			{ id: id, type, repoPath },
+			{ id: id, type },
 			{ enabled: !!repoPath },
 		);
 
