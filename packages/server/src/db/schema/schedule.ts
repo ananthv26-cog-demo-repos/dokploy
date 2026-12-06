@@ -78,7 +78,11 @@ export const schedulesRelations = relations(schedules, ({ one, many }) => ({
 	deployments: many(deployments),
 }));
 
-export const createScheduleSchema = createInsertSchema(schedules);
+// appName is a server-generated directory/script name used in shell commands;
+// it must never be client-controlled.
+export const createScheduleSchema = createInsertSchema(schedules).omit({
+	appName: true,
+});
 
 export const updateScheduleSchema = createScheduleSchema.extend({
 	scheduleId: z.string().min(1),
