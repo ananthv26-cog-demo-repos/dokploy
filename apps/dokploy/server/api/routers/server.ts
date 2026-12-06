@@ -47,6 +47,11 @@ import {
 	server,
 } from "@/server/db/schema";
 import { applyDockerCleanupSchedule } from "@/server/utils/docker-cleanup";
+import {
+	fetchMonitoringMetrics,
+	monitoringDataPointsSchema,
+	resolveMonitoringTarget,
+} from "@/server/utils/monitoring";
 
 export const serverRouter = createTRPCRouter({
 	create: withPermission("server", "create")
@@ -513,19 +518,18 @@ export const serverRouter = createTRPCRouter({
 	getServerMetrics: withPermission("monitoring", "read")
 		.input(
 			z.object({
-				url: z.string(),
-				token: z.string(),
-				dataPoints: z.string(),
+				serverId: z.string().optional(),
+				dataPoints: monitoringDataPointsSchema,
 			}),
 		)
-		.query(async ({ input }) => {
+		.query(async ({ input, ctx }) => {
 			try {
-				const url = new URL(input.url);
-				url.searchParams.append("limit", input.dataPoints);
-				const response = await fetch(url.toString(), {
-					headers: {
-						Authorization: `Bearer ${input.token}`,
-					},
+				const target = await resolveMonitoringTarget(
+					ctx.session,
+					input.serverId,
+				);
+				const response = await fetchMonitoringMetrics(target, "/metrics", {
+					limit: input.dataPoints,
 				});
 				if (!response.ok) {
 					throw new Error(
