@@ -31,10 +31,7 @@ import {
 import { findDestinationById } from "@dokploy/server/services/destination";
 import { checkServicePermissionAndAccess } from "@dokploy/server/services/permission";
 import { runComposeBackup } from "@dokploy/server/utils/backups/compose";
-import {
-	getS3Credentials,
-	normalizeS3Path,
-} from "@dokploy/server/utils/backups/utils";
+import { getS3Credentials } from "@dokploy/server/utils/backups/utils";
 import {
 	execAsync,
 	execAsyncRemote,
@@ -56,6 +53,11 @@ import {
 	withPermission,
 } from "@/server/api/trpc";
 import { audit } from "@/server/api/utils/audit";
+import {
+	backupFilesSearchSchema,
+	buildListBackupFilesCommand,
+	parseBackupFilesSearch,
+} from "@/server/api/utils/backup-files";
 import { assertDatabaseBackupLimit } from "@/server/api/utils/plan-limits";
 import {
 	apiCreateBackup,
@@ -472,7 +474,7 @@ export const backupRouter = createTRPCRouter({
 		.input(
 			z.object({
 				destinationId: z.string(),
-				search: z.string(),
+				search: backupFilesSearchSchema,
 				serverId: z.string().optional(),
 			}),
 		)
@@ -497,20 +499,12 @@ export const backupRouter = createTRPCRouter({
 					}
 				}
 				const rcloneFlags = getS3Credentials(destination);
-				const bucketPath = `:s3:${destination.bucket}`;
-
-				const lastSlashIndex = input.search.lastIndexOf("/");
-				const baseDir =
-					lastSlashIndex !== -1
-						? normalizeS3Path(input.search.slice(0, lastSlashIndex + 1))
-						: "";
-				const searchTerm =
-					lastSlashIndex !== -1
-						? input.search.slice(lastSlashIndex + 1)
-						: input.search;
-
-				const searchPath = baseDir ? `${bucketPath}/${baseDir}` : bucketPath;
-				const listCommand = `rclone lsjson ${rcloneFlags.join(" ")} "${searchPath}" --no-mimetype --no-modtime 2>/dev/null`;
+				const { baseDir, searchTerm } = parseBackupFilesSearch(input.search);
+				const listCommand = buildListBackupFilesCommand(
+					rcloneFlags,
+					destination.bucket,
+					baseDir,
+				);
 
 				let stdout = "";
 
