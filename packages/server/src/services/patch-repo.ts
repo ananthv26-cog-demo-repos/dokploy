@@ -1,6 +1,8 @@
 import { join } from "node:path";
 import { paths } from "@dokploy/server/constants";
 import { TRPCError } from "@trpc/server";
+import { quote } from "shell-quote";
+import { resolvePatchFilePath } from "../utils/patch-file-path";
 import { execAsync, execAsyncRemote } from "../utils/process/execAsync";
 import { cloneBitbucketRepository } from "../utils/providers/bitbucket";
 import { cloneGitRepository } from "../utils/providers/git";
@@ -166,9 +168,9 @@ export const readPatchRepoFile = async (
 			: await findComposeById(id);
 
 	const repoPath = join(PATCH_REPOS_PATH, type, application.appName);
-	const fullPath = join(repoPath, filePath);
+	const fullPath = resolvePatchFilePath(repoPath, filePath);
 
-	const command = `cat "${fullPath}"`;
+	const command = `cat ${quote([fullPath])}`;
 
 	if (serverId) {
 		const result = await execAsyncRemote(serverId, command);

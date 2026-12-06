@@ -4,8 +4,10 @@ import { db } from "@dokploy/server/db";
 import { type apiCreatePatch, patch } from "@dokploy/server/db/schema";
 import { TRPCError } from "@trpc/server";
 import { and, eq } from "drizzle-orm";
+import { quote } from "shell-quote";
 import type { z } from "zod";
 import { encodeBase64 } from "../utils/docker/utils";
+import { resolvePatchFilePath } from "../utils/patch-file-path";
 import { findApplicationById } from "./application";
 import { findComposeById } from "./compose";
 
@@ -153,18 +155,29 @@ export const generateApplyPatchesCommand = async ({
 		return "";
 	}
 
+	return buildApplyPatchesCommand(codePath, patches);
+};
+
+export const buildApplyPatchesCommand = (
+	codePath: string,
+	patches: Pick<Patch, "filePath" | "type" | "content">[],
+) => {
+	if (patches.length === 0) {
+		return "";
+	}
+
 	let command = `echo "Applying ${patches.length} patch(es)...";`;
 
 	for (const p of patches) {
-		const filePath = join(codePath, p.filePath);
+		const filePath = quote([resolvePatchFilePath(codePath, p.filePath)]);
 
 		if (p.type === "delete") {
 			command += `
-			rm -f "${filePath}";
+			rm -f ${filePath};
 			`;
 		} else {
 			command += `
-file="${filePath}"
+file=${filePath}
 dir="$(dirname "$file")"
 mkdir -p "$dir"
 echo "${encodeBase64(p.content)}" | base64 -d > "$file"
