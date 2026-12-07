@@ -21,6 +21,17 @@ import { mongo } from "./mongo";
 import { mysql } from "./mysql";
 import { postgres } from "./postgres";
 import { user } from "./user";
+import {
+	backupServiceNameSchema,
+	isSafePath,
+	SAFE_PATH_MESSAGE,
+} from "./utils";
+
+export const backupPrefixSchema = z
+	.string()
+	.min(1)
+	.refine(isSafePath, SAFE_PATH_MESSAGE);
+
 export const databaseType = pgEnum("databaseType", [
 	"postgres",
 	"mariadb",
@@ -143,7 +154,8 @@ const createSchema = createInsertSchema(backups, {
 	backupId: z.string(),
 	destinationId: z.string(),
 	enabled: z.boolean().optional(),
-	prefix: z.string().min(1),
+	prefix: backupPrefixSchema,
+	serviceName: backupServiceNameSchema.nullable().optional(),
 	database: z.string().min(1),
 	schedule: z.string(),
 	keepLatestCount: z.number().optional(),
@@ -226,11 +238,11 @@ export const apiRestoreBackup = z.object({
 	]),
 	backupType: z.enum(["database", "compose"]),
 	databaseName: z.string().min(1),
-	backupFile: z.string().min(1),
+	backupFile: z.string().min(1).refine(isSafePath, SAFE_PATH_MESSAGE),
 	destinationId: z.string().min(1),
 	metadata: z
 		.object({
-			serviceName: z.string().optional(),
+			serviceName: backupServiceNameSchema.optional(),
 			postgres: z
 				.object({
 					databaseUser: z.string(),
