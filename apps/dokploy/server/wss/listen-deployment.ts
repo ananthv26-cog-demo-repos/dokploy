@@ -2,9 +2,12 @@ import { spawn } from "node:child_process";
 import type http from "node:http";
 import { findServerById, IS_CLOUD, validateRequest } from "@dokploy/server";
 import { encodeBase64 } from "@dokploy/server/utils/docker/utils";
-import { readValidDirectory } from "@dokploy/server/wss/utils";
 import { Client } from "ssh2";
 import { WebSocketServer } from "ws";
+import {
+	DeploymentLogAccessError,
+	resolveDeploymentLogAccess,
+} from "./deployment-log-access";
 
 export const setupDeploymentLogsWebSocketServer = (
 	server: http.Server<typeof http.IncomingMessage, typeof http.ServerResponse>,
@@ -29,25 +32,37 @@ export const setupDeploymentLogsWebSocketServer = (
 
 	wssTerm.on("connection", async (ws, req) => {
 		const url = new URL(req.url || "", `http://${req.headers.host}`);
-		const logPath = url.searchParams.get("logPath");
-		const serverId = url.searchParams.get("serverId");
+		const requestedLogPath = url.searchParams.get("logPath");
+		const deploymentId = url.searchParams.get("deploymentId");
+		const requestedServerId = url.searchParams.get("serverId") || null;
 		const { user, session } = await validateRequest(req);
 
-		// Generate unique connection ID for tracking
-		const connectionId = `deployment-logs-${Date.now()}-${Math.random().toString(36).substring(7)}`;
-		if (!logPath) {
-			console.log(`[${connectionId}] logPath no provided`);
+		const activeOrganizationId = session?.activeOrganizationId;
+		if (!user || !session || !activeOrganizationId) {
+			ws.close();
+			return;
+		}
+
+		if (!requestedLogPath && !deploymentId) {
 			ws.close(4000, "logPath no provided");
 			return;
 		}
 
-		if (!readValidDirectory(logPath, serverId)) {
-			ws.close(4000, "Invalid log path");
-			return;
-		}
-
-		if (!user || !session) {
-			ws.close();
+		let logPath: string;
+		let serverId: string | null;
+		try {
+			({ logPath, serverId } = await resolveDeploymentLogAccess({
+				ctx: { user: { id: user.id }, session: { activeOrganizationId } },
+				deploymentId,
+				logPath: requestedLogPath,
+				serverId: requestedServerId,
+			}));
+		} catch (error) {
+			const reason =
+				error instanceof DeploymentLogAccessError
+					? error.message
+					: "Unauthorized";
+			ws.close(4003, reason);
 			return;
 		}
 
