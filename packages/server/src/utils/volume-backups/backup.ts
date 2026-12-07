@@ -3,6 +3,7 @@ import { paths } from "@dokploy/server/constants";
 import { findComposeById } from "@dokploy/server/services/compose";
 import { findDestinationById } from "@dokploy/server/services/destination";
 import type { findVolumeBackupById } from "@dokploy/server/services/volume-backups";
+import { quote } from "shell-quote";
 import {
 	getBackupTimestamp,
 	getS3Credentials,
@@ -43,20 +44,24 @@ export const backupVolume = async (
 	const rcloneDestination = `:s3:${destination.bucket}/${bucketDestination}`;
 	const volumeBackupPath = path.join(VOLUME_BACKUPS_PATH, volumeBackup.appName);
 
-	const rcloneCommand = `rclone copyto ${rcloneFlags.join(" ")} "${volumeBackupPath}/${backupFileName}" "${rcloneDestination}"`;
+	const localBackupFile = `${volumeBackupPath}/${backupFileName}`;
+
+	const rcloneCommand = `rclone copyto ${rcloneFlags.join(" ")} ${quote([localBackupFile])} ${quote([rcloneDestination])}`;
+
+	const tarCommand = `cd /volume_data && tar cvf ${quote([`/backup/${backupFileName}`])} .`;
 
 	const backupCommand = `
 	set -e
-	echo "Volume name: ${volumeName}"
-	echo "Backup file name: ${backupFileName}"
+	echo ${quote([`Volume name: ${volumeName}`])}
+	echo ${quote([`Backup file name: ${backupFileName}`])}
 	echo "Turning off volume backup: ${turnOff ? "Yes" : "No"}"
 	echo "Starting volume backup" 
-	echo "Dir: ${volumeBackupPath}"
+	echo ${quote([`Dir: ${volumeBackupPath}`])}
     docker run --rm \
-  -v ${volumeName}:/volume_data \
-  -v ${volumeBackupPath}:/backup \
+  -v ${quote([`${volumeName}:/volume_data`])} \
+  -v ${quote([`${volumeBackupPath}:/backup`])} \
   ubuntu \
-  bash -c "cd /volume_data && tar cvf /backup/${backupFileName} ."
+  bash -c ${quote([tarCommand])}
   echo "Volume backup done ✅"
   `;
 
@@ -65,7 +70,7 @@ export const backupVolume = async (
   ${rcloneCommand}
   echo "Upload to S3 done ✅"
   echo "Cleaning up local backup file..."
-  rm "${volumeBackupPath}/${backupFileName}"
+  rm ${quote([localBackupFile])}
   echo "Local backup file cleaned up ✅"
   `;
 
@@ -86,7 +91,7 @@ export const backupVolume = async (
 	const lockWrapper = (body: string) => `
 		set -e
 
-		LOCK_PATH="${lockPath}"
+		LOCK_PATH=${quote([lockPath])}
 
 		echo "Waiting for volume backup lock: $LOCK_PATH"
 
@@ -117,14 +122,15 @@ export const backupVolume = async (
 	);
 
 	if (serviceType === "application") {
+		const applicationAppName = quote([volumeBackup.application?.appName || ""]);
 		return lockWrapper(`
 		echo "Stopping application to 0 replicas"
-		ACTUAL_REPLICAS=$(docker service inspect ${volumeBackup.application?.appName} --format "{{.Spec.Mode.Replicated.Replicas}}")
+		ACTUAL_REPLICAS=$(docker service inspect ${applicationAppName} --format "{{.Spec.Mode.Replicated.Replicas}}")
 		echo "Actual replicas: $ACTUAL_REPLICAS"
-		docker service update --replicas=0 ${volumeBackup.application?.appName}
+		docker service update --replicas=0 ${applicationAppName}
         ${backupCommand}
 		echo "Starting application to $ACTUAL_REPLICAS replicas"
-        docker service update --replicas=$ACTUAL_REPLICAS --with-registry-auth ${volumeBackup.application?.appName}
+        docker service update --replicas=$ACTUAL_REPLICAS --with-registry-auth ${applicationAppName}
 		${uploadCommand}
   `);
 	}
@@ -136,20 +142,22 @@ export const backupVolume = async (
 		let startCommand = "";
 
 		if (compose.composeType === "stack") {
+			const stackServiceName = `${compose.appName}_${volumeBackup.serviceName}`;
+			const quotedStackServiceName = quote([stackServiceName]);
 			stopCommand = `
 			echo "Stopping compose to 0 replicas"
-			echo "Service name: ${compose.appName}_${volumeBackup.serviceName}"
-            ACTUAL_REPLICAS=$(docker service inspect ${compose.appName}_${volumeBackup.serviceName} --format "{{.Spec.Mode.Replicated.Replicas}}")
+			echo ${quote([`Service name: ${stackServiceName}`])}
+            ACTUAL_REPLICAS=$(docker service inspect ${quotedStackServiceName} --format "{{.Spec.Mode.Replicated.Replicas}}")
             echo "Actual replicas: $ACTUAL_REPLICAS"
-            docker service update --replicas=0 ${compose.appName}_${volumeBackup.serviceName}`;
+            docker service update --replicas=0 ${quotedStackServiceName}`;
 
 			startCommand = `
 			echo "Starting compose to $ACTUAL_REPLICAS replicas"
-			docker service update --replicas=$ACTUAL_REPLICAS --with-registry-auth ${compose.appName}_${volumeBackup.serviceName}`;
+			docker service update --replicas=$ACTUAL_REPLICAS --with-registry-auth ${quotedStackServiceName}`;
 		} else {
 			stopCommand = `
 			echo "Stopping compose container"
-            ID=$(docker ps -q --filter "label=com.docker.compose.project=${compose.appName}" --filter "label=com.docker.compose.service=${volumeBackup.serviceName}")
+            ID=$(docker ps -q --filter ${quote([`label=com.docker.compose.project=${compose.appName}`])} --filter ${quote([`label=com.docker.compose.service=${volumeBackup.serviceName}`])})
             docker stop $ID`;
 
 			startCommand = `

@@ -11,6 +11,7 @@ import {
 } from "@dokploy/server";
 import { db } from "@dokploy/server/db";
 import {
+	apiRestoreVolumeBackup,
 	createVolumeBackupSchema,
 	updateVolumeBackupSchema,
 	volumeBackups,
@@ -271,16 +272,7 @@ export const volumeBackupsRouter = createTRPCRouter({
 				override: true,
 			},
 		})
-		.input(
-			z.object({
-				backupFileName: z.string().min(1),
-				destinationId: z.string().min(1),
-				volumeName: z.string().min(1),
-				id: z.string().min(1),
-				serviceType: z.enum(["application", "compose"]),
-				serverId: z.string().optional(),
-			}),
-		)
+		.input(apiRestoreVolumeBackup)
 		.subscription(async ({ input, ctx }) => {
 			const destination = await findDestinationById(input.destinationId);
 			if (destination.organizationId !== ctx.session.activeOrganizationId) {

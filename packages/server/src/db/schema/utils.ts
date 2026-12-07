@@ -3,6 +3,7 @@ import { generatePassword } from "@dokploy/server/templates";
 import { faker } from "@faker-js/faker";
 import { customType } from "drizzle-orm/pg-core";
 import { customAlphabet } from "nanoid";
+import { z } from "zod";
 
 /**
  * Text column encrypted at rest (AES-256-GCM, key derived from
@@ -41,6 +42,21 @@ export const APP_NAME_REGEX = /^[a-zA-Z0-9._-]+$/;
 export const APP_NAME_MESSAGE =
 	"App name can only contain letters, numbers, dots, underscores and hyphens";
 
+/** S3 key / prefix path: letters, numbers, dots, underscores, hyphens and slashes. */
+export const SAFE_PATH_REGEX = /^[A-Za-z0-9._/-]+$/;
+
+export const SAFE_PATH_MESSAGE =
+	"Path can only contain letters, numbers, dots, underscores, hyphens and slashes, and must not contain '..'";
+
+export const isSafePath = (value: string) =>
+	SAFE_PATH_REGEX.test(value) && !value.includes("..");
+
+/** Docker volume name, same rules Docker enforces. */
+export const VOLUME_NAME_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
+
+export const VOLUME_NAME_MESSAGE =
+	"Volume name can only contain letters, numbers, dots, underscores and hyphens";
+
 /** Database password: blocks shell-dangerous characters like $ ! ' " \ / and spaces. */
 export const DATABASE_PASSWORD_REGEX =
 	/^[a-zA-Z0-9@#%^&*()_+\-=[\]{}|;:,.<>?~`]*$/;
@@ -70,3 +86,12 @@ export const buildAppName = (type: string, baseAppName?: string) => {
 	}
 	return generateAppName(type);
 };
+
+export const SERVICE_NAME_MESSAGE =
+	"Service name can only contain letters, numbers, dots, underscores and hyphens";
+
+export const backupServiceNameSchema = z
+	.string()
+	.refine((value) => value === "" || APP_NAME_REGEX.test(value), {
+		message: SERVICE_NAME_MESSAGE,
+	});

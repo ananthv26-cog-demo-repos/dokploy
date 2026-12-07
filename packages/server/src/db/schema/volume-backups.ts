@@ -14,7 +14,16 @@ import { serviceType } from "./mount";
 import { mysql } from "./mysql";
 import { postgres } from "./postgres";
 import { redis } from "./redis";
-import { generateAppName } from "./utils";
+import {
+	APP_NAME_MESSAGE,
+	APP_NAME_REGEX,
+	backupServiceNameSchema,
+	generateAppName,
+	isSafePath,
+	SAFE_PATH_MESSAGE,
+	VOLUME_NAME_MESSAGE,
+	VOLUME_NAME_REGEX,
+} from "./utils";
 
 export const volumeBackups = pgTable("volume_backup", {
 	volumeBackupId: text("volumeBackupId")
@@ -113,8 +122,34 @@ export const volumeBackupsRelations = relations(
 	}),
 );
 
-export const createVolumeBackupSchema = createInsertSchema(volumeBackups).omit({
+export const volumeBackupFileNameSchema = z
+	.string()
+	.min(1)
+	.refine(isSafePath, SAFE_PATH_MESSAGE);
+
+export const volumeNameSchema = z
+	.string()
+	.min(1)
+	.regex(VOLUME_NAME_REGEX, VOLUME_NAME_MESSAGE);
+
+export const createVolumeBackupSchema = createInsertSchema(volumeBackups, {
+	volumeName: volumeNameSchema,
+	prefix: z
+		.string()
+		.refine((value) => value === "" || isSafePath(value), SAFE_PATH_MESSAGE),
+	appName: z.string().regex(APP_NAME_REGEX, APP_NAME_MESSAGE).optional(),
+	serviceName: backupServiceNameSchema.nullable().optional(),
+}).omit({
 	volumeBackupId: true,
+});
+
+export const apiRestoreVolumeBackup = z.object({
+	backupFileName: volumeBackupFileNameSchema,
+	destinationId: z.string().min(1),
+	volumeName: volumeNameSchema,
+	id: z.string().min(1),
+	serviceType: z.enum(["application", "compose"]),
+	serverId: z.string().optional(),
 });
 
 export const updateVolumeBackupSchema = createVolumeBackupSchema.extend({
