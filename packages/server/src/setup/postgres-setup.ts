@@ -1,19 +1,66 @@
-import type { CreateServiceOptions } from "dockerode";
+import { randomBytes } from "node:crypto";
+import type { CreateServiceOptions, Secret } from "dockerode";
 import { docker } from "../constants";
+import { DEV_POSTGRES_PASSWORD } from "../db/constants";
 import { pullImage } from "../utils/docker/utils";
+
+export const POSTGRES_PASSWORD_SECRET_NAME = "dokploy_postgres_password";
+
+export const generatePostgresPassword = () => randomBytes(32).toString("hex");
+
+const ensurePostgresPasswordSecret = async () => {
+	const existing = await docker.listSecrets({
+		filters: { name: [POSTGRES_PASSWORD_SECRET_NAME] },
+	});
+	const match = existing.find(
+		(secret: Secret) => secret.Spec?.Name === POSTGRES_PASSWORD_SECRET_NAME,
+	);
+	if (match) {
+		return { id: match.ID, name: POSTGRES_PASSWORD_SECRET_NAME };
+	}
+	const created = await docker.createSecret({
+		Name: POSTGRES_PASSWORD_SECRET_NAME,
+		Data: Buffer.from(generatePostgresPassword()).toString("base64"),
+	});
+	return { id: created.id as string, name: POSTGRES_PASSWORD_SECRET_NAME };
+};
+
+const getPostgresCredentials = async () => {
+	const baseEnv = ["POSTGRES_USER=dokploy", "POSTGRES_DB=dokploy"];
+	if (process.env.NODE_ENV === "development") {
+		return { Env: [...baseEnv, `POSTGRES_PASSWORD=${DEV_POSTGRES_PASSWORD}`] };
+	}
+	const secret = await ensurePostgresPasswordSecret();
+	return {
+		Env: [
+			...baseEnv,
+			`POSTGRES_PASSWORD_FILE=/run/secrets/${POSTGRES_PASSWORD_SECRET_NAME}`,
+		],
+		Secrets: [
+			{
+				SecretID: secret.id,
+				SecretName: secret.name,
+				File: {
+					Name: POSTGRES_PASSWORD_SECRET_NAME,
+					UID: "0",
+					GID: "0",
+					Mode: 0o444,
+				},
+			},
+		],
+	};
+};
+
 export const initializePostgres = async () => {
 	const imageName = "postgres:16";
 	const containerName = "dokploy-postgres";
+	const credentials = await getPostgresCredentials();
 	const settings: CreateServiceOptions = {
 		Name: containerName,
 		TaskTemplate: {
 			ContainerSpec: {
 				Image: imageName,
-				Env: [
-					"POSTGRES_USER=dokploy",
-					"POSTGRES_DB=dokploy",
-					"POSTGRES_PASSWORD=amukds4wi9001583845717ad2",
-				],
+				...credentials,
 				Mounts: [
 					{
 						Type: "volume",
