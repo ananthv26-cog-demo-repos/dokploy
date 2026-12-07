@@ -1,16 +1,18 @@
 import path from "node:path";
 import { getStaticCommand } from "@dokploy/server/utils/builders/static";
 import { nanoid } from "nanoid";
-import { prepareEnvironmentVariablesForShell } from "../docker/utils";
+import { quote } from "shell-quote";
+import { prepareEnvironmentVariables } from "../docker/utils";
 import { getBuildAppDirectory } from "../filesystem/directory";
 import type { ApplicationNested } from ".";
+import { buildShellCommand } from "./utils";
 
 export const getNixpacksCommand = (application: ApplicationNested) => {
 	const { env, appName, publishDirectory, cleanCache } = application;
 
 	const buildAppDirectory = getBuildAppDirectory(application);
 	const buildContainerId = `${appName}-${nanoid(10)}`;
-	const envVariables = prepareEnvironmentVariablesForShell(
+	const envVariables = prepareEnvironmentVariables(
 		env,
 		application.environment.project.env,
 		application.environment.env,
@@ -30,7 +32,7 @@ export const getNixpacksCommand = (application: ApplicationNested) => {
 		/* No need for any start command, since we'll use nginx later on */
 		args.push("--no-error-without-start");
 	}
-	const command = `nixpacks ${args.join(" ")}`;
+	const command = buildShellCommand("nixpacks", args);
 	let bashCommand = `
 		echo "Starting nixpacks build..." ;
 		${command} || {
@@ -49,16 +51,17 @@ export const getNixpacksCommand = (application: ApplicationNested) => {
 		const localPath = path.join(buildAppDirectory, publishDirectory);
 		const isDirectory =
 			publishDirectory.endsWith("/") || !path.extname(publishDirectory);
+		const containerPath = `${buildContainerId}:/app/${publishDirectory}${isDirectory ? "/." : ""}`;
 
 		bashCommand += `
-	docker create --name ${buildContainerId} ${appName}
-	mkdir -p ${localPath}
-	docker cp ${buildContainerId}:/app/${publishDirectory}${isDirectory ? "/." : ""} ${path.join(buildAppDirectory, publishDirectory)} || {
-		docker rm ${buildContainerId}
-		echo "❌ Copying ${publishDirectory} to ${path.join(buildAppDirectory, publishDirectory)} failed" ;
+	${buildShellCommand("docker", ["create", "--name", buildContainerId, appName])}
+	${buildShellCommand("mkdir", ["-p", localPath])}
+	${buildShellCommand("docker", ["cp", containerPath, localPath])} || {
+		${buildShellCommand("docker", ["rm", buildContainerId])}
+		echo ${quote([`❌ Copying ${publishDirectory} to ${localPath} failed`])} ;
 		exit 1;
 	}
-	docker rm ${buildContainerId}
+	${buildShellCommand("docker", ["rm", buildContainerId])}
 	${getStaticCommand(application)}
 				`;
 	}

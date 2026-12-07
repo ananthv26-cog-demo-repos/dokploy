@@ -67,6 +67,8 @@ import {
 	applications,
 	environments,
 	projects,
+	SAFE_RELATIVE_PATH_MESSAGE,
+	SAFE_RELATIVE_PATH_REGEX,
 } from "@/server/db/schema";
 import type { DeploymentJob } from "@/server/queues/queue-types";
 import {
@@ -793,7 +795,10 @@ export const applicationRouter = createTRPCRouter({
 			zfd.formData({
 				applicationId: z.string(),
 				zip: zfd.file(),
-				dropBuildPath: z.string().optional(),
+				dropBuildPath: z
+					.string()
+					.regex(SAFE_RELATIVE_PATH_REGEX, SAFE_RELATIVE_PATH_MESSAGE)
+					.optional(),
 			}),
 		)
 		.mutation(async ({ input, ctx }) => {

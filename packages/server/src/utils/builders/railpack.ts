@@ -4,10 +4,10 @@ import { quote } from "shell-quote";
 import {
 	parseEnvironmentKeyValuePair,
 	prepareEnvironmentVariables,
-	prepareEnvironmentVariablesForShell,
 } from "../docker/utils";
 import { getBuildAppDirectory } from "../filesystem/directory";
 import type { ApplicationNested } from ".";
+import { buildShellCommand } from "./utils";
 
 const calculateSecretsHash = (envVariables: string[]): string => {
 	const hash = createHash("sha256");
@@ -20,7 +20,7 @@ const calculateSecretsHash = (envVariables: string[]): string => {
 export const getRailpackCommand = (application: ApplicationNested) => {
 	const { env, appName, cleanCache } = application;
 	const buildAppDirectory = getBuildAppDirectory(application);
-	const envVariables = prepareEnvironmentVariablesForShell(
+	const envVariables = prepareEnvironmentVariables(
 		env,
 		application.environment.project.env,
 		application.environment.env,
@@ -87,18 +87,24 @@ export const getRailpackCommand = (application: ApplicationNested) => {
 
 	buildArgs.push(buildAppDirectory);
 
+	const removeBuilder = buildShellCommand("docker", [
+		"buildx",
+		"rm",
+		builderName,
+	]);
+
 	const bashCommand = `
 
 # Ensure we have a builder with containerd (isolated per build)
 
-export RAILPACK_VERSION=${application.railpackVersion}
+export RAILPACK_VERSION=${quote([application.railpackVersion ?? ""])}
 bash -c "$(curl -fsSL https://railpack.com/install.sh)"
-docker buildx create --name ${builderName} --driver docker-container || true
+${buildShellCommand("docker", ["buildx", "create", "--name", builderName, "--driver", "docker-container"])} || true
 
 echo "Preparing Railpack build plan..." ;
-railpack ${prepareArgs.join(" ")} || {
+${buildShellCommand("railpack", prepareArgs)} || {
 	echo "❌ Railpack prepare failed" ;
-	docker buildx rm ${builderName} || true
+	${removeBuilder} || true
 	exit 1;
 }
 echo "✅ Railpack prepare completed." ;
@@ -106,13 +112,13 @@ echo "✅ Railpack prepare completed." ;
 echo "Building with Railpack frontend..." ;
 # Export environment variables for secrets
 ${exportEnvs.join("\n")}
-docker ${buildArgs.join(" ")} || {
+${buildShellCommand("docker", buildArgs)} || {
 	echo "❌ Railpack build failed" ;
-	docker buildx rm ${builderName} || true
+	${removeBuilder} || true
 	exit 1;
 }
 echo "✅ Railpack build completed." ;
-docker buildx rm ${builderName} || true
+${removeBuilder} || true
 `;
 
 	return bashCommand;
